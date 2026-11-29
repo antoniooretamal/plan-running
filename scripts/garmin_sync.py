@@ -25,8 +25,13 @@ def http(method, url, headers=None, body=None):
         req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            raw = r.read().decode() or "null"
-            return json.loads(raw)
+            raw = r.read().decode().strip()
+            if not raw:
+                return None
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError:
+                return raw  # p. ej. el token de Garmin viene como texto plano
     except urllib.error.HTTPError as e:
         detail = e.read().decode()[:300]
         sys.exit(f"Error {e.code} en {method} {url.split('?')[0]}: {detail}")
@@ -39,7 +44,9 @@ def garmin_token(key):
     if isinstance(res, dict):
         tok = res.get("access_token") or res.get("accessToken") or res.get("token")
     elif isinstance(res, str):
-        tok = res
+        tok = res.strip().strip('"')
+        if tok.lower().startswith("bearer "):
+            tok = tok[7:]
     if not tok:
         sys.exit("Garmin no devolvió un token (revisa que la clave no haya vencido).")
     return tok
