@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '17 */2 * * *'
   workflow_dispatch:
+    inputs:
+      days_back:
+        description: 'Días hacia atrás a revisar'
+        default: '14'
 concurrency: garmin-sync
 jobs:
   sync:
@@ -17,6 +21,7 @@ jobs:
         run: python scripts/garmin_sync.py
         env:
           TZ: America/Santiago
+          DAYS_BACK: ${{ inputs.days_back || '14' }}
           GARMIN_API_KEY: ${{ secrets.GARMIN_API_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_URL: https://tsncffaxrwlgfkwlgbou.supabase.co
