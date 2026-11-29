@@ -1,6 +1,6 @@
 {
-  "name": "Mi plan de running",
-  "short_name": "Running",
+  "name": "Mi plan de entrenamiento",
+  "short_name": "Entreno",
   "lang": "es-CL",
   "start_url": "./",
   "scope": "./",
