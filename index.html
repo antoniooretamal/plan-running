@@ -214,7 +214,7 @@ legend{font-size:14px;color:var(--muted);margin-bottom:4px}
         <label>Fecha<input id="rDate" type="date" required></label>
         <label>Distancia<select id="rDist"><option value="5">5K</option><option value="10" selected>10K</option><option value="21.1">21K</option><option value="42.2">42K</option><option value="sprint">Triatlón sprint</option><option value="olimpico">Triatlón olímpico</option><option value="70.3">Triatlón 70.3</option></select></label>
         <label>Prioridad<select id="rPrio"><option>A</option><option selected>B</option><option>C</option></select></label>
-        <label>Tiempo objetivo (opcional)<input id="rGoal" maxlength="12" placeholder="Ej.: 5:45:00"></label>
+        <label>Tiempo objetivo (opcional)<input id="rGoal" maxlength="12" placeholder="Ej.: 1:55:00"></label>
       </div>
       <div class="row"><button class="primary" type="submit">Agregar</button></div>
     </form>
@@ -273,7 +273,7 @@ const REAL_L = {km:'Km reales', min:'Minutos reales', m:'Metros reales'};
 const UNIT = {run:'km', bike:'min', swim:'m', gym:'min'};
 const RACE_DEF = {name:'IRONMAN 70.3 Pucón', date:'2028-01-09', distance:'70.3', priority:'A', goal:null};
 const firstMonday = () => { const t = today(); return P.dow(t) === 0 ? t : P.addDays(P.monday(t), 7); };
-const DEFAULT = {v:2, name:'Rumbo a Pucón 70.3', runKm:24, bikeMin:90, swimM:1000, rodilloMin:45, rodillo:false, gym:2, restDay:4, umbral:null, blockNo:1};
+const DEFAULT = {v:2, name:'Rumbo a Pucón 70.3', runKm:24, bikeMin:90, swimM:1000, rodilloMin:45, rodillo:false, gym:2, restDay:4, umbral:375, blockNo:1};
 const S = {cfg:null, weeks:[], extras:[], races:[], day:today(), sel:null, month:null};
 let db = null;
 const CHECK = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -538,13 +538,20 @@ function renderRaces(){
     await enqueue('races/' + b.dataset.del, () => db.doc('races/' + b.dataset.del).delete());
   }));
 }
-$('#raceForm').onsubmit = async e => {
+async function addRace(r){
+  const id = 'r' + Date.now().toString(36); S.races.push({id, ...r}); render(); $('#raceForm').reset();
+  await enqueue('races/' + id, () => db.doc('races/' + id).set(r));
+  const bw = S.weeks.filter(w => w.block === curBlock()), end = bw.length ? P.addDays(bw[bw.length - 1].start, 6) : null;
+  if (S.cfg && S.cfg.v === 2 && end && r.date >= today() && r.date <= end) ask('Ajustar bloque', 'La carrera cae dentro del bloque actual. ¿Ajusto las sesiones pendientes para incorporarla?', null, () => regenBlock(S.cfg));
+  else toast(r.priority === 'C' ? 'Carrera agregada' : 'Carrera agregada: se considera al armar el bloque donde cae');
+}
+$('#raceForm').onsubmit = e => {
   e.preventDefault();
   const r = {name: $('#rName').value.trim(), date: $('#rDate').value, distance: $('#rDist').value, priority: $('#rPrio').value, goal: $('#rGoal').value.trim() || null};
   if (!r.name || !r.date) return;
-  const id = 'r' + Date.now().toString(36); S.races.push({id, ...r}); render(); e.target.reset();
-  await enqueue('races/' + id, () => db.doc('races/' + id).set(r));
-  toast('Carrera agregada');
+  const a = raceA();
+  if (r.priority === 'A' && a) ask('¿Otra carrera A?', `Ya tienes ${a.name} como A. El plan arma las fases según la A más cercana, así que esto puede cambiar todo el camino. Si quieres que la nueva pese en el plan sin cambiar las fases, mejor márcala como B.`, null, () => addRace(r));
+  else addRace(r);
 };
 
 /* ---------- Ajustes ---------- */
@@ -563,11 +570,10 @@ function readCfg(){
     rodillo: $('#cRod').checked, rodilloMin: Math.max(20, +$('#cRodMin').value || 45)};
 }
 $('#cfgForm').onsubmit = async e => { e.preventDefault(); const c = readCfg(); if (!c) return; S.cfg = c; render(); await enqueue('app/config', () => db.doc('app/config').set(c)); toast('Ajustes guardados'); };
-$('#regen').onclick = () => { const c = readCfg(); if (!c) return;
-  const b = curBlock(), bw = S.weeks.filter(w => w.block === b);
-  if (!bw.length) { toast('No hay bloque para rehacer'); return; }
-  ask('Rehacer bloque ' + b, 'Las sesiones pendientes desde hoy se reemplazan con los ajustes nuevos. Lo ya registrado se mantiene.', null, async () => {
-    S.cfg = c; await enqueue('app/config', () => db.doc('app/config').set(c));
+async function regenBlock(c){
+    const b = curBlock(), bw = S.weeks.filter(w => w.block === b);
+    if (!bw.length) return;
+    if (c !== S.cfg) { S.cfg = c; await enqueue('app/config', () => db.doc('app/config').set(c)); }
     const t = today(), gen = P.generateBlock(c, S.races, bw[0].start, b, bw[0].n);
     for (const nw of gen) {
       const o = S.weeks.find(w => w.id === nw.id);
@@ -579,8 +585,11 @@ $('#regen').onclick = () => { const c = readCfg(); if (!c) return;
     }
     S.weeks.sort((a, b) => a.n - b.n); render();
     for (const w of S.weeks.filter(w => w.block === b)) { saveWeek(w); await sleep(60); }
-    toast('Bloque rehecho');
-  });
+    toast('Bloque ajustado');
+}
+$('#regen').onclick = () => { const c = readCfg(); if (!c) return;
+  if (!curBlock()) { toast('No hay bloque para rehacer'); return; }
+  ask('Rehacer bloque ' + curBlock(), 'Las sesiones pendientes desde hoy se reemplazan con los ajustes nuevos. Lo ya registrado se mantiene.', null, () => regenBlock(c));
 };
 
 /* ---------- Agregar actividad ---------- */
@@ -640,7 +649,7 @@ async function ensureRace(){
 }
 async function startTri(){
   await ensureRace();
-  const cfg = {...DEFAULT}; const gen = P.generateBlock(cfg, S.races, firstMonday(), 1, 1);
+  const cfg = {...DEFAULT, umbral: (S.cfg && S.cfg.umbral) || DEFAULT.umbral}; const gen = P.generateBlock(cfg, S.races, firstMonday(), 1, 1);
   S.cfg = cfg; S.weeks = S.weeks.concat(gen); render();
   await enqueue('app/config', () => db.doc('app/config').set(cfg));
   for (const w of gen) { saveWeek(w); await sleep(60); }
