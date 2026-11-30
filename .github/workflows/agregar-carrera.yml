@@ -1,0 +1,29 @@
+name: Agregar carrera
+on:
+  workflow_dispatch:
+    inputs:
+      name: { description: 'Nombre', required: true }
+      date: { description: 'Fecha (AAAA-MM-DD)', required: true }
+      distance: { description: 'Distancia: 5, 10, 21.1, 42.2, sprint, olimpico o 70.3', required: true }
+      priority: { description: 'Prioridad A, B o C', required: true, default: 'B' }
+      goal: { description: 'Tiempo objetivo (opcional)', required: false }
+      umbral: { description: 'Ritmo umbral min/km (opcional, ej. 6:15)', required: false }
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/add_race.py
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: https://tsncffaxrwlgfkwlgbou.supabase.co
+          NAME: ${{ inputs.name }}
+          DATE: ${{ inputs.date }}
+          DIST: ${{ inputs.distance }}
+          PRIO: ${{ inputs.priority }}
+          GOAL: ${{ inputs.goal }}
+          UMBRAL: ${{ inputs.umbral }}
